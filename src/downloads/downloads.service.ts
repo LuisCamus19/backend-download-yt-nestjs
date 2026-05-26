@@ -22,6 +22,9 @@ export class DownloadsService {
   private readonly denoPath = '/usr/local/bin/deno';
   private readonly cookiesPath = '/etc/cookies.txt';
 
+  // Endpoint del túnel local gratuito de Cloudflare WARP
+  private readonly proxyPath = 'socks5://127.0.0.1:40000';
+
   private readonly userAgent =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
@@ -68,9 +71,10 @@ export class DownloadsService {
     args.push('--force-overwrites');
     args.push('--no-warnings');
 
-    // CORRECCIÓN TÉCNICA: Pasamos explícitamente el runtime de Deno mapeado con su ruta absoluta
+    // Inyección explícita del motor de ejecución de JS, binario de conversión y proxy de red
     args.push('--js-runtimes', `deno:${this.denoPath}`);
     args.push('--ffmpeg-location', this.ffmpegPath);
+    args.push('--proxy', this.proxyPath);
 
     if (fs.existsSync(this.cookiesPath)) {
       args.push('--cookies', this.cookiesPath);
@@ -131,11 +135,12 @@ export class DownloadsService {
         '--no-playlist',
         '--user-agent',
         this.userAgent,
-        // CORRECCIÓN TÉCNICA: También forzamos el uso de Deno en la lectura de títulos
         '--js-runtimes',
         `deno:${this.denoPath}`,
         '--ffmpeg-location',
         this.ffmpegPath,
+        '--proxy',
+        this.proxyPath,
       ];
 
       if (fs.existsSync(this.cookiesPath)) {

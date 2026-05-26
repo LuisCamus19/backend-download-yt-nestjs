@@ -37,8 +37,8 @@ export class DownloadsController {
         'Access-Control-Expose-Headers': 'Content-Disposition, X-Filename',
       });
 
-      // Extraemos el stream de datos real contenido en la propiedad 'file'
-      const streamableFile = response.file;
+      // SOLUCIÓN TÉCNICA: Casteamos de forma explícita el archivo binario al tipo estricto esperado por el compilador
+      const streamableFile = response.file as StreamableFile;
       return streamableFile;
     } catch (error) {
       this.handleError(error);
@@ -66,7 +66,8 @@ export class DownloadsController {
         'Access-Control-Expose-Headers': 'Content-Disposition, X-Filename',
       });
 
-      const streamableFile = response.file;
+      // SOLUCIÓN TÉCNICA: Casteamos de forma explícita el archivo binario al tipo estricto esperado por el compilador
+      const streamableFile = response.file as StreamableFile;
       return streamableFile;
     } catch (error) {
       this.handleError(error);

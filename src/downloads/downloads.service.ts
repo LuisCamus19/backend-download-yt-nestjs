@@ -64,20 +64,17 @@ export class DownloadsService {
 
     const args: string[] = [];
 
-    // --- ENCAPSULAMIENTO DE ARGUMENTOS DE INFRAESTRUCTURA ---
     args.push('--user-agent', this.userAgent);
     args.push('--no-playlist');
     args.push('-o', tempFilePath);
     args.push('--force-overwrites');
     args.push('--no-warnings');
 
-    // Inyección de ejecutables y proxy local de Cloudflare
-    args.push('--js-runtimes', `deno:${this.denoPath}`);
-    args.push('--ffmpeg-location', this.ffmpegPath);
-    args.push('--proxy', this.proxyPath);
-
-    // FORZADO DE COOKIES
-    args.push('--cookies', this.cookiesPath);
+    // STRINGS PUROS DE CLIENTE RESIDENCIAL DE CLOUDFLARE
+    args.push('--js-runtimes', 'deno:/usr/local/bin/deno');
+    args.push('--ffmpeg-location', '/usr/bin/ffmpeg');
+    args.push('--proxy', 'socks5://127.0.0.1:40000');
+    args.push('--cookies', '/etc/cookies.txt');
 
     // --- LOGÍSTICA DE CODECS Y FORMATOS ---
     if (format === 'mp3') {
@@ -135,13 +132,13 @@ export class DownloadsService {
         '--user-agent',
         this.userAgent,
         '--js-runtimes',
-        `deno:${this.denoPath}`,
+        'deno:/usr/local/bin/deno',
         '--ffmpeg-location',
-        this.ffmpegPath,
+        '/usr/bin/ffmpeg',
         '--proxy',
-        this.proxyPath,
+        'socks5://127.0.0.1:40000',
         '--cookies',
-        this.cookiesPath,
+        '/etc/cookies.txt',
       ];
 
       args.push(url);

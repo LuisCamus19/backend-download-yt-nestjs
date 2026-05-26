@@ -72,11 +72,9 @@ export class DownloadsService {
       args.push('--add-metadata');
     } else {
       const res = qualityParam || '1080';
-      // Descargar mejor video + mejor audio y unir
-      args.push(
-        '-f',
-        `bestvideo[height<=${res}]+bestaudio/best[height<=${res}]`,
-      );
+      // Corrección técnica: seleccionamos el mejor video según la resolución solicitada
+      // y lo combinamos con el mejor audio disponible de forma flexible
+      args.push('-f', `bestvideo[height<=${res}]+bestaudio/best`);
       args.push('--merge-output-format', 'mp4');
     }
 

@@ -19,7 +19,7 @@ export class DownloadsService {
 
   // Definición explícita de recursos e infraestructura en el entorno de producción Linux
   private readonly ffmpegPath = '/usr/bin/ffmpeg';
-  private readonly cookiesPath = '/home/ubuntu/cookies.txt';
+  private readonly cookiesPath = '/etc/cookies.txt';
 
   private readonly userAgent =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';

@@ -16,7 +16,10 @@ export class DownloadsController {
   constructor(private readonly downloadsService: DownloadsService) {}
 
   @Post('mp3')
-  async downloadMp3(@Body() request: DownloadRequestDto, @Res() res: Response) {
+  async downloadMp3(
+    @Body() request: DownloadRequestDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
     try {
       const response = await this.downloadsService.downloadAudio(request);
 
@@ -26,6 +29,7 @@ export class DownloadsController {
         ' ',
       );
 
+      // Usamos passthrough: true para añadir las cabeceras sin romper el StreamableFile de NestJS
       res.set({
         'Content-Type': 'audio/mpeg',
         'Content-Disposition': `attachment; filename="download.mp3"`,
@@ -33,13 +37,9 @@ export class DownloadsController {
         'Access-Control-Expose-Headers': 'Content-Disposition, X-Filename',
       });
 
-      const file = response.file;
-
-      if (file instanceof StreamableFile) {
-        file.getStream().pipe(res);
-      } else {
-        res.send(file);
-      }
+      // Extraemos el stream de datos real contenido en la propiedad 'file'
+      const streamableFile = response.file;
+      return streamableFile;
     } catch (error) {
       this.handleError(error);
     }
@@ -48,8 +48,8 @@ export class DownloadsController {
   @Post('video')
   async downloadVideo(
     @Body() request: DownloadRequestDto,
-    @Res() res: Response,
-  ) {
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
     try {
       const response = await this.downloadsService.downloadVideo(request);
 
@@ -66,13 +66,8 @@ export class DownloadsController {
         'Access-Control-Expose-Headers': 'Content-Disposition, X-Filename',
       });
 
-      const file = response.file;
-
-      if (file instanceof StreamableFile) {
-        file.getStream().pipe(res);
-      } else {
-        res.send(file);
-      }
+      const streamableFile = response.file;
+      return streamableFile;
     } catch (error) {
       this.handleError(error);
     }
@@ -82,7 +77,7 @@ export class DownloadsController {
     if (error.message && error.message.includes('validación')) {
       throw new BadRequestException(error.message);
     }
-    console.error(error);
+    console.error('[Error Crítico Controlador]:', error);
     throw new InternalServerErrorException(
       'Error en el servidor: ' + error.message,
     );

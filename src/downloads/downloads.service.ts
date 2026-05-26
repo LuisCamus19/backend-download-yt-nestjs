@@ -15,10 +15,11 @@ import { StreamableFile } from '@nestjs/common';
 @Injectable()
 export class DownloadsService {
   private readonly logger = new Logger(DownloadsService.name);
-  private readonly ytDlpCommand = 'yt-dlp';
 
-  // Definición explícita de recursos e infraestructura en el entorno de producción Linux
+  // Rutas absolutas fijas para evitar inconsistencias de entorno en PM2
+  private readonly ytDlpCommand = '/usr/local/bin/yt-dlp';
   private readonly ffmpegPath = '/usr/bin/ffmpeg';
+  private readonly denoPath = '/usr/local/bin/deno';
   private readonly cookiesPath = '/etc/cookies.txt';
 
   private readonly userAgent =
@@ -50,7 +51,7 @@ export class DownloadsService {
       );
     }
 
-    // Sanitización estricta del nombre de archivo para evitar vulnerabilidades de desbordamiento o fallos de escritura
+    // Sanitización de caracteres prohibidos para sistemas de archivos
     videoTitle = videoTitle.replace(/[\\/:*?"<>|]/g, '_');
     this.logger.log(`Título consolidado para el cliente: ${videoTitle}`);
 
@@ -67,8 +68,8 @@ export class DownloadsService {
     args.push('--force-overwrites');
     args.push('--no-warnings');
 
-    // Inyección explícita del motor de ejecución de JS, binario de conversión y archivo binario de cookies
-    args.push('--js-runtimes', 'node');
+    // CORRECCIÓN TÉCNICA: Pasamos explícitamente el runtime de Deno mapeado con su ruta absoluta
+    args.push('--js-runtimes', `deno:${this.denoPath}`);
     args.push('--ffmpeg-location', this.ffmpegPath);
 
     if (fs.existsSync(this.cookiesPath)) {
@@ -84,8 +85,6 @@ export class DownloadsService {
       args.push('--add-metadata');
     } else {
       const res = qualityParam || '1080';
-      // Mapeo adaptativo: descarga el mejor flujo de video que cumpla el criterio de resolución
-      // y delega de forma asíncrona a FFmpeg la fusión con el flujo de audio óptimo
       args.push('-f', `bestvideo[height<=${res}]+bestaudio/best`);
       args.push('--merge-output-format', 'mp4');
     }
@@ -108,7 +107,7 @@ export class DownloadsService {
     // 3. TRANSFERENCIA ASÍNCRONA DE DATOS (STREAM) hacia el Controlador
     const fileStream = fs.createReadStream(tempFilePath);
 
-    // Gestión absoluta de liberación de I/O en disco una vez concluido el pipe de salida web
+    // Liberación del archivo temporal una vez concluido el flujo web
     fileStream.on('close', () => {
       fs.unlink(tempFilePath, (err) => {
         if (err)
@@ -132,8 +131,9 @@ export class DownloadsService {
         '--no-playlist',
         '--user-agent',
         this.userAgent,
+        // CORRECCIÓN TÉCNICA: También forzamos el uso de Deno en la lectura de títulos
         '--js-runtimes',
-        'node',
+        `deno:${this.denoPath}`,
         '--ffmpeg-location',
         this.ffmpegPath,
       ];
@@ -181,7 +181,6 @@ export class DownloadsService {
 
       child.stderr.on('data', (data) => {
         const msg = data.toString();
-        // Filtrado de mensajes de la secuencia de descarga estándar para no saturar los descriptores de logs
         if (
           !msg.includes('[download]') &&
           !msg.includes('ETA') &&

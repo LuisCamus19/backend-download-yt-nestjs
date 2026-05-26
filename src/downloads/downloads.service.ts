@@ -71,14 +71,13 @@ export class DownloadsService {
     args.push('--force-overwrites');
     args.push('--no-warnings');
 
-    // Inyección explícita del motor de ejecución de JS, binario de conversión y proxy de red
+    // Inyección de ejecutables y proxy local de Cloudflare
     args.push('--js-runtimes', `deno:${this.denoPath}`);
     args.push('--ffmpeg-location', this.ffmpegPath);
     args.push('--proxy', this.proxyPath);
 
-    if (fs.existsSync(this.cookiesPath)) {
-      args.push('--cookies', this.cookiesPath);
-    }
+    // FORZADO DE COOKIES
+    args.push('--cookies', this.cookiesPath);
 
     // --- LOGÍSTICA DE CODECS Y FORMATOS ---
     if (format === 'mp3') {
@@ -141,11 +140,9 @@ export class DownloadsService {
         this.ffmpegPath,
         '--proxy',
         this.proxyPath,
+        '--cookies',
+        this.cookiesPath,
       ];
-
-      if (fs.existsSync(this.cookiesPath)) {
-        args.push('--cookies', this.cookiesPath);
-      }
 
       args.push(url);
 

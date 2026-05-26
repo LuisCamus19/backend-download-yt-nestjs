@@ -85,8 +85,15 @@ export class DownloadsService {
       args.push('--add-metadata');
     } else {
       const res = qualityParam || '1080';
+      // Mantiene la resolución dinámica elegida por el usuario (360p, 720p, 1080p, etc.)
       args.push('-f', `bestvideo[height<=${res}]+bestaudio/best`);
       args.push('--merge-output-format', 'mp4');
+
+      // SOLUCIÓN AL AUDIO OPUS: Fuerza la transcodificación de la pista de audio a AAC 192k durante el multiplexado
+      args.push(
+        '--postprocessor-args',
+        'ExtractAudio+ffmpeg_merger:-c:a aac -b:a 192k',
+      );
     }
 
     args.push(videoUrl);

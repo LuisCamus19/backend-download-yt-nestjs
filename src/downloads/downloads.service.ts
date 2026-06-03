@@ -16,23 +16,24 @@ import { StreamableFile } from '@nestjs/common';
 export class DownloadsService {
   private readonly logger = new Logger(DownloadsService.name);
 
-  // Rutas absolutas fijas para evitar inconsistencias de entorno en PM2
   private readonly ytDlpCommand = '/usr/local/bin/yt-dlp';
   private readonly ffmpegPath = '/usr/bin/ffmpeg';
   private readonly denoPath = '/usr/local/bin/deno';
   private readonly cookiesPath = '/etc/cookies.txt';
-
-  // Endpoint del túnel local gratuito de Cloudflare WARP
   private readonly proxyPath = 'socks5://127.0.0.1:40000';
 
   private readonly userAgent =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
-  async downloadAudio(request: DownloadRequestDto): Promise<AudioResponseDto> {
+  async downloadAudio(
+    request: DownloadRequestDto,
+  ): Promise<AudioResponseDto & { size: number }> {
     return this.ejecutarDescarga(request.url, request.quality, 'mp3');
   }
 
-  async downloadVideo(request: DownloadRequestDto): Promise<AudioResponseDto> {
+  async downloadVideo(
+    request: DownloadRequestDto,
+  ): Promise<AudioResponseDto & { size: number }> {
     const resolution = request.quality || '1080';
     return this.ejecutarDescarga(request.url, resolution, 'mp4');
   }
@@ -41,10 +42,9 @@ export class DownloadsService {
     videoUrl: string,
     qualityParam: string,
     format: string,
-  ): Promise<AudioResponseDto> {
+  ): Promise<AudioResponseDto & { size: number }> {
     this.logger.log(`--- NUEVA SOLICITUD --- URL: ${videoUrl}`);
 
-    // 1. ADQUISICIÓN DE METADATA CON PROTOCOLO SEGURO
     let videoTitle = 'archivo_descargado';
     try {
       videoTitle = await this.getVideoTitle(videoUrl);
@@ -54,7 +54,6 @@ export class DownloadsService {
       );
     }
 
-    // Sanitización de caracteres prohibidos para sistemas de archivos
     videoTitle = videoTitle.replace(/[\\/:*?"<>|]/g, '_');
     this.logger.log(`Título consolidado para el cliente: ${videoTitle}`);
 
@@ -70,13 +69,11 @@ export class DownloadsService {
     args.push('--force-overwrites');
     args.push('--no-warnings');
 
-    // STRINGS PUROS DE CLIENTE RESIDENCIAL DE CLOUDFLARE
     args.push('--js-runtimes', 'deno:/usr/local/bin/deno');
     args.push('--ffmpeg-location', '/usr/bin/ffmpeg');
     args.push('--proxy', 'socks5://127.0.0.1:40000');
     args.push('--cookies', '/etc/cookies.txt');
 
-    // --- LOGÍSTICA DE CODECS Y FORMATOS ---
     if (format === 'mp3') {
       const bitrate = qualityParam ? `${qualityParam}K` : '192K';
       args.push('-x');
@@ -85,11 +82,8 @@ export class DownloadsService {
       args.push('--add-metadata');
     } else {
       const res = qualityParam || '1080';
-      // Mantiene la resolución dinámica elegida por el usuario (360p, 720p, 1080p, etc.)
       args.push('-f', `bestvideo[height<=${res}]+bestaudio/best`);
       args.push('--merge-output-format', 'mp4');
-
-      // SOLUCIÓN AL AUDIO OPUS: Fuerza la transcodificación de la pista de audio a AAC 192k durante el multiplexado
       args.push(
         '--postprocessor-args',
         'ExtractAudio+ffmpeg_merger:-c:a aac -b:a 192k',
@@ -98,7 +92,6 @@ export class DownloadsService {
 
     args.push(videoUrl);
 
-    // 2. INVOCACIÓN DEL SUBPROCESO BINARIO NATIVO
     await this.runSpawn(this.ytDlpCommand, args);
 
     if (!fs.existsSync(tempFilePath)) {
@@ -107,14 +100,19 @@ export class DownloadsService {
       );
     }
 
+    // ✨ PASO CLAVE: Interrogar al sistema de archivos el peso exacto en bytes del archivo final multiplexado
+    const fileStats = fs.statSync(tempFilePath);
+    const fileSizeInBytes = fileStats.size;
+    this.logger.log(
+      `Tamaño medido del buffer consolidado: ${fileSizeInBytes} bytes`,
+    );
+
     this.logger.log(
       '✅ Pipeline multimedia finalizado. Transmitiendo flujo binario...',
     );
 
-    // 3. TRANSFERENCIA ASÍNCRONA DE DATOS (STREAM) hacia el Controlador
     const fileStream = fs.createReadStream(tempFilePath);
 
-    // Liberación del archivo temporal una vez concluido el flujo web
     fileStream.on('close', () => {
       fs.unlink(tempFilePath, (err) => {
         if (err)
@@ -124,10 +122,17 @@ export class DownloadsService {
       });
     });
 
-    return new AudioResponseDto(
+    const responseDto = new AudioResponseDto(
       new StreamableFile(fileStream),
-      `${videoTitle}.${format}`,
+      `download.${format}`,
     );
+
+    // Retornamos el objeto inyectándole el título sanitizado real y el peso en bytes medido
+    return {
+      file: responseDto.file,
+      filename: `${videoTitle}.${format}`,
+      size: fileSizeInBytes,
+    };
   }
 
   private getVideoTitle(url: string): Promise<string> {

@@ -18,8 +18,8 @@ export class DownloadsController {
   @Post('mp3')
   async downloadMp3(
     @Body() request: DownloadRequestDto,
-    @Res({ passthrough: true }) res: Response,
-  ): Promise<StreamableFile> {
+    @Res() res: Response,
+  ): Promise<void> {
     try {
       const response = await this.downloadsService.downloadAudio(request);
 
@@ -29,27 +29,30 @@ export class DownloadsController {
         ' ',
       );
 
-      // Usamos passthrough: true para añadir las cabeceras sin romper el StreamableFile de NestJS
-      res.set({
+      // ✨ CONTROL BINARIO ABSOLUTO: Inyectamos Content-Length y habilitamos la lectura CORS para Angular
+      res.writeHead(200, {
         'Content-Type': 'audio/mpeg',
-        'Content-Disposition': `attachment; filename="download.mp3"`,
+        'Content-Length': response.size,
+        'Content-Disposition': `attachment; filename="${encodedFilename}"`,
         'X-Filename': encodedFilename,
-        'Access-Control-Expose-Headers': 'Content-Disposition, X-Filename',
+        'Access-Control-Expose-Headers':
+          'Content-Disposition, X-Filename, Content-Length',
       });
 
-      // SOLUCIÓN TÉCNICA: Casteamos de forma explícita el archivo binario al tipo estricto esperado por el compilador
+      // Extraemos el stream original interno del StreamableFile de NestJS y lo transmitimos
       const streamableFile = response.file as StreamableFile;
-      return streamableFile;
+      const readStream = streamableFile.getStream();
+      readStream.pipe(res);
     } catch (error) {
-      this.handleError(error);
+      this.handleError(error, res);
     }
   }
 
   @Post('video')
   async downloadVideo(
     @Body() request: DownloadRequestDto,
-    @Res({ passthrough: true }) res: Response,
-  ): Promise<StreamableFile> {
+    @Res() res: Response,
+  ): Promise<void> {
     try {
       const response = await this.downloadsService.downloadVideo(request);
 
@@ -59,28 +62,34 @@ export class DownloadsController {
         ' ',
       );
 
-      res.set({
+      // ✨ CONTROL BINARIO ABSOLUTO: Inyectamos Content-Length y habilitamos la lectura CORS para Angular
+      res.writeHead(200, {
         'Content-Type': 'video/mp4',
-        'Content-Disposition': `attachment; filename="video.mp4"`,
+        'Content-Length': response.size,
+        'Content-Disposition': `attachment; filename="${encodedFilename}"`,
         'X-Filename': encodedFilename,
-        'Access-Control-Expose-Headers': 'Content-Disposition, X-Filename',
+        'Access-Control-Expose-Headers':
+          'Content-Disposition, X-Filename, Content-Length',
       });
 
-      // SOLUCIÓN TÉCNICA: Casteamos de forma explícita el archivo binario al tipo estricto esperado por el compilador
       const streamableFile = response.file as StreamableFile;
-      return streamableFile;
+      const readStream = streamableFile.getStream();
+      readStream.pipe(res);
     } catch (error) {
-      this.handleError(error);
+      this.handleError(error, res);
     }
   }
 
-  private handleError(error: any) {
-    if (error.message && error.message.includes('validación')) {
-      throw new BadRequestException(error.message);
-    }
+  private handleError(error: any, res: Response) {
     console.error('[Error Crítico Controlador]:', error);
-    throw new InternalServerErrorException(
-      'Error en el servidor: ' + error.message,
-    );
+
+    if (res.headersSent) return;
+
+    if (error.message && error.message.includes('validación')) {
+      res.status(400).json({ message: error.message });
+      return;
+    }
+
+    res.status(500).json({ message: 'Error en el servidor: ' + error.message });
   }
 }

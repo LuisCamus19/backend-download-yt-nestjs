@@ -4,3 +4,10 @@ dist
 .gitignore
 Dockerfile
 README.md
+.env
+.env.*
+cookies.txt
+*cookies*.txt
+*.cookies
+test
+coverage

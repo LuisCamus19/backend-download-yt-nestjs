@@ -3,93 +3,151 @@ import {
   Post,
   Body,
   Res,
-  BadRequestException,
-  InternalServerErrorException,
-  StreamableFile,
+  HttpException,
+  Logger,
 } from '@nestjs/common';
 import { Response } from 'express';
 import { DownloadsService } from './downloads.service';
-import { DownloadRequestDto } from './dto/download-request.dto';
+import {
+  AudioDownloadRequestDto,
+  VideoDownloadRequestDto,
+} from './dto/download-request.dto';
+import { AudioResponseDto } from './dto/audio-response.dto';
 
 @Controller('downloads')
 export class DownloadsController {
+  private readonly logger = new Logger(DownloadsController.name);
+
   constructor(private readonly downloadsService: DownloadsService) {}
 
   @Post('mp3')
   async downloadMp3(
-    @Body() request: DownloadRequestDto,
+    @Body() request: AudioDownloadRequestDto,
     @Res() res: Response,
   ): Promise<void> {
+    const abortController = this.createRequestAbortController(res);
     try {
-      const response = await this.downloadsService.downloadAudio(request);
-
-      const originalFilename = response.filename;
-      const encodedFilename = encodeURIComponent(originalFilename).replace(
-        /%20/g,
-        ' ',
+      const response = await this.downloadsService.downloadAudio(
+        request,
+        abortController.signal,
       );
-
-      // ✨ CONTROL BINARIO ABSOLUTO: Inyectamos Content-Length y habilitamos la lectura CORS para Angular
-      res.writeHead(200, {
-        'Content-Type': 'audio/mpeg',
-        'Content-Length': response.size,
-        'Content-Disposition': `attachment; filename="${encodedFilename}"`,
-        'X-Filename': encodedFilename,
-        'Access-Control-Expose-Headers':
-          'Content-Disposition, X-Filename, Content-Length',
-      });
-
-      // Extraemos el stream original interno del StreamableFile de NestJS y lo transmitimos
-      const streamableFile = response.file as StreamableFile;
-      const readStream = streamableFile.getStream();
-      readStream.pipe(res);
+      this.streamResponse(response, 'audio/mpeg', res);
     } catch (error) {
-      this.handleError(error, res);
+      this.handleError(error, res, abortController.signal.aborted);
     }
   }
 
   @Post('video')
   async downloadVideo(
-    @Body() request: DownloadRequestDto,
+    @Body() request: VideoDownloadRequestDto,
     @Res() res: Response,
   ): Promise<void> {
+    const abortController = this.createRequestAbortController(res);
     try {
-      const response = await this.downloadsService.downloadVideo(request);
-
-      const originalFilename = response.filename;
-      const encodedFilename = encodeURIComponent(originalFilename).replace(
-        /%20/g,
-        ' ',
+      const response = await this.downloadsService.downloadVideo(
+        request,
+        abortController.signal,
       );
-
-      // ✨ CONTROL BINARIO ABSOLUTO: Inyectamos Content-Length y habilitamos la lectura CORS para Angular
-      res.writeHead(200, {
-        'Content-Type': 'video/mp4',
-        'Content-Length': response.size,
-        'Content-Disposition': `attachment; filename="${encodedFilename}"`,
-        'X-Filename': encodedFilename,
-        'Access-Control-Expose-Headers':
-          'Content-Disposition, X-Filename, Content-Length',
-      });
-
-      const streamableFile = response.file as StreamableFile;
-      const readStream = streamableFile.getStream();
-      readStream.pipe(res);
+      this.streamResponse(response, 'video/mp4', res);
     } catch (error) {
-      this.handleError(error, res);
+      this.handleError(error, res, abortController.signal.aborted);
     }
   }
 
-  private handleError(error: any, res: Response) {
-    console.error('[Error Crítico Controlador]:', error);
+  private createRequestAbortController(res: Response): AbortController {
+    const abortController = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        abortController.abort();
+      }
+    });
+    return abortController;
+  }
 
-    if (res.headersSent) return;
+  private streamResponse(
+    response: AudioResponseDto,
+    contentType: string,
+    res: Response,
+  ): void {
+    const encodedFilename = encodeURIComponent(response.filename).replace(
+      /%20/g,
+      ' ',
+    );
+    const rfc5987Filename = encodeURIComponent(response.filename);
+    const asciiFallback = response.filename.replace(
+      /["\\\r\n]|[^\x20-\x7e]/g,
+      '_',
+    );
 
-    if (error.message && error.message.includes('validación')) {
-      res.status(400).json({ message: error.message });
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Content-Length': response.size,
+      'Content-Disposition': `attachment; filename="${asciiFallback}"; filename*=UTF-8''${rfc5987Filename}`,
+      'X-Filename': encodedFilename,
+      'Access-Control-Expose-Headers':
+        'Content-Disposition, X-Filename, Content-Length',
+    });
+
+    const readStream = response.file.getStream();
+
+    const triggerCleanup = () => {
+      void response.cleanup();
+    };
+
+    readStream.on('close', triggerCleanup);
+
+    readStream.on('error', (err) => {
+      this.logger.error(
+        `Error al transmitir flujo multimedia: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      if (!res.headersSent) {
+        res
+          .status(500)
+          .json({ message: 'Error interno al transmitir el archivo.' });
+      } else {
+        res.destroy();
+      }
+      triggerCleanup();
+    });
+
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        readStream.destroy();
+      }
+      triggerCleanup();
+    });
+
+    readStream.pipe(res);
+  }
+
+  private handleError(error: unknown, res: Response, aborted: boolean): void {
+    if (aborted || (error instanceof Error && error.name === 'AbortError')) {
+      this.logger.warn(
+        'Descarga cancelada porque el cliente cerró la conexión.',
+      );
       return;
     }
 
-    res.status(500).json({ message: 'Error en el servidor: ' + error.message });
+    if (res.headersSent) {
+      return;
+    }
+
+    if (error instanceof HttpException) {
+      const status = error.getStatus();
+      const body = error.getResponse();
+      res
+        .status(status)
+        .json(typeof body === 'string' ? { message: body } : body);
+      return;
+    }
+
+    this.logger.error(
+      '[Error Crítico Controlador]',
+      error instanceof Error ? error.stack : JSON.stringify(error),
+    );
+
+    res.status(500).json({
+      message: 'Error interno al procesar la descarga.',
+    });
   }
 }

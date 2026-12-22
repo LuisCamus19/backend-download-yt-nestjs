@@ -42,6 +42,11 @@ lerna-debug.log*
 .env.production.local
 .env.local
 
+# Cookies and session secrets
+cookies.txt
+*cookies*.txt
+*.cookies
+
 # temp directory
 .temp
 .tmp

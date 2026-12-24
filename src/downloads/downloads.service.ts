@@ -141,11 +141,15 @@ export class DownloadsService {
         args.push('--audio-quality', `${qualityParam}K`);
         args.push('--add-metadata');
       } else {
+        // Priorizar H.264 (avc1) + AAC (mp4a) para máxima compatibilidad (WhatsApp Web, iOS, Windows, macOS)
         args.push(
           '-f',
-          `bestvideo[height<=${qualityParam}]+bestaudio[ext=m4a]/bestvideo[height<=${qualityParam}]+bestaudio/best[height<=${qualityParam}]/best`,
+          `bestvideo[height<=${qualityParam}][vcodec^=avc1]+bestaudio[acodec^=mp4a]/best[height<=${qualityParam}][vcodec^=avc1][acodec^=mp4a]/bestvideo[height<=${qualityParam}]+bestaudio[ext=m4a]/best[height<=${qualityParam}]/best`,
         );
+        args.push('-S', 'vcodec:h264,acodec:aac,ext:mp4:m4a');
         args.push('--merge-output-format', 'mp4');
+        args.push('--remux-video', 'mp4');
+        args.push('--postprocessor-args', 'Merger+ffmpeg:-movflags +faststart');
       }
 
       // Separador '--' para impedir que la URL pueda interpretarse como opción de yt-dlp

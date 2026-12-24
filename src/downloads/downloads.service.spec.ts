@@ -223,6 +223,10 @@ describe('DownloadsService', () => {
       const capturedArgs = await fs.promises.readFile(capturedArgsFile, 'utf8');
       expect(capturedArgs).not.toContain('--cookies');
       expect(capturedArgs).not.toContain('--js-runtimes');
+      expect(capturedArgs).toContain('vcodec^=avc1');
+      expect(capturedArgs).toContain('acodec^=mp4a');
+      expect(capturedArgs).toContain('--remux-video');
+      expect(capturedArgs).toContain('Merger+ffmpeg:-movflags +faststart');
       expect(result.filename).toBe('Tweet con video genial.mp4');
 
       result.file.getStream().destroy();
